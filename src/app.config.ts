@@ -6,7 +6,7 @@ export default defineAppConfig({
     backgroundTextStyle: 'light',
     navigationStyle: 'custom',
     navigationBarBackgroundColor: '#ffffff',
-    navigationBarTitleText: '电子捏捏乐流心咸鸭蛋',
+    navigationBarTitleText: '兴趣卡落地页',
     navigationBarTextStyle: 'black',
   },
 })

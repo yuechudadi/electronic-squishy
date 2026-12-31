@@ -1,20 +1,20 @@
 {
-  "AppID": "ttd278a4c54c3b836401",
-  "CardAppID": "tt726704daec24234122",
-  "PlanName": "电子捏捏乐 - 流心咸鸭蛋投放计划",
+  "AppID": "tte52893957b69525001",
+  "CardAppID": "ttc512b3af5b53739422",
+  "PlanName": "布布一二消消乐 - 五关消除投放计划",
   "TemplateType": 5,
   "TemplateStyleType": 6,
   "DataFetchMode": "dynamic",
-  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7724983937551616794_ext/imagex-q75/cab2b2efa7f2.png",
+  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/imagex-q75/2228d64e9a3c.png",
   "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7703969601052379938_ext/a1a7e4139985.mp3",
-  "Button": "来捏一捏",
-  "RecommendReasonPrefix": "捏捏",
-  "RecommendReasonSuffix": "流心咸鸭蛋",
-  "PrimaryColor": "#6d4e2c",
+  "Button": "开始消除",
+  "RecommendReasonPrefix": "布布一二",
+  "RecommendReasonSuffix": "消消乐",
+  "PrimaryColor": "#227748",
   "ContentInfoList": [
     {
       "PageIndex": "pages/index/index",
-      "PageURL": "https://www.iesdouyin.com/share/microapp/?token=OEY1QUY1RjAyMDI2NzZqdnBhcmN5&share_channel=copy"
+      "PageURL": "https://www.iesdouyin.com/share/microapp/?token=RjYyMURBQjA5NjQ3NzZqdnBjNjF5&share_channel=copy"
     }
   ],
   "BgmConfig": {

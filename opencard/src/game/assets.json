@@ -1,0 +1,104 @@
+{
+ "images": {
+  "bubu1": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/30cfc6b41cea.png",
+   "w": 394,
+   "h": 420
+  },
+  "bubu2": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/2aa3290d449d.png",
+   "w": 380,
+   "h": 420
+  },
+  "bubuB": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/8daba6121bb9.png",
+   "w": 360,
+   "h": 360
+  },
+  "c1b": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/7185700b3bb8.png",
+   "w": 239,
+   "h": 260
+  },
+  "c1y": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/80138dbcc604.png",
+   "w": 259,
+   "h": 260
+  },
+  "c2b": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/f7e164532680.png",
+   "w": 248,
+   "h": 260
+  },
+  "c2y": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/c6f098bd1986.png",
+   "w": 269,
+   "h": 260
+  },
+  "c3b": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/e1a000cbb6fa.png",
+   "w": 300,
+   "h": 260
+  },
+  "c3y": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/10546e9c4b16.png",
+   "w": 240,
+   "h": 260
+  },
+  "c4b": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/9e7d5b3d5606.png",
+   "w": 248,
+   "h": 260
+  },
+  "c4y": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/5859e669dbff.png",
+   "w": 245,
+   "h": 260
+  },
+  "c5b": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/7f85a85d9fcb.png",
+   "w": 237,
+   "h": 260
+  },
+  "c5y": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/18a66b7c65cc.png",
+   "w": 199,
+   "h": 260
+  },
+  "yier1": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/78926729cc32.png",
+   "w": 391,
+   "h": 420
+  },
+  "yier2": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/104b2614f78b.png",
+   "w": 420,
+   "h": 420
+  },
+  "yier3": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/436fdf06188d.png",
+   "w": 420,
+   "h": 411
+  },
+  "yier5": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/d47c5164bc5f.png",
+   "w": 402,
+   "h": 420
+  },
+  "yierB": {
+   "url": "https://lf-aihub.douyinpic.com/obj/developer/card_7725079153200892672_ext/0a27f9d6c533.png",
+   "w": 360,
+   "h": 360
+  }
+ },
+ "audio": {
+  "bad": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/835c7a1c4972.wav",
+  "clear1": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/450611f823d1.wav",
+  "clear2": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/f2c084a2c100.wav",
+  "clear3": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/062e49121af3.wav",
+  "over": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/da008b28000e.wav",
+  "special": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/584ac3a47eb7.wav",
+  "swap": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/dcab43107030.wav",
+  "win": "https://lf-aihub.douyinvod.com/obj/developer/card_7725079153200892672_ext/199492a44eee.wav"
+ }
+}
