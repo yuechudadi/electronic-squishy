@@ -1,5 +1,5 @@
 export default definePageConfig({
   navigationStyle: 'custom',
-  navigationBarTitleText: '流心咸鸭蛋',
+  navigationBarTitleText: '套住一二',
   navigationBarTextStyle: 'black'
 })

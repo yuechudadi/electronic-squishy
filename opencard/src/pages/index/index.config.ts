@@ -1,3 +1,3 @@
 export default definePageConfig({
-  navigationBarTitleText: '流心咸鸭蛋',
+  navigationBarTitleText: '首页',
 });

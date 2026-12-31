@@ -1,20 +1,20 @@
 {
-  "AppID": "ttd278a4c54c3b836401",
-  "CardAppID": "tt726704daec24234122",
-  "PlanName": "电子捏捏乐 - 流心咸鸭蛋投放计划",
+  "AppID": "tt101566a88e55127401",
+  "CardAppID": "tt701f06a2ee5f727022",
+  "PlanName": "套住一二 - 夜市套圈投放计划",
   "TemplateType": 5,
   "TemplateStyleType": 6,
   "DataFetchMode": "dynamic",
-  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7724983937551616794_ext/imagex-q75/cab2b2efa7f2.png",
+  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7725038036702956331_ext/imagex-q75/f84948dfc157.png",
   "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7703969601052379938_ext/a1a7e4139985.mp3",
-  "Button": "来捏一捏",
-  "RecommendReasonPrefix": "捏捏",
-  "RecommendReasonSuffix": "流心咸鸭蛋",
-  "PrimaryColor": "#6d4e2c",
+  "Button": "来套一二",
+  "RecommendReasonPrefix": "套住",
+  "RecommendReasonSuffix": "一二的头",
+  "PrimaryColor": "#3a2b52",
   "ContentInfoList": [
     {
       "PageIndex": "pages/index/index",
-      "PageURL": "https://www.iesdouyin.com/share/microapp/?token=OEY1QUY1RjAyMDI2NzZqdnBhcmN5&share_channel=copy"
+      "PageURL": "https://www.iesdouyin.com/share/microapp/?token=RDk3NjYzQzc4MDM3NzZqdnBianpp&share_channel=copy"
     }
   ],
   "BgmConfig": {
