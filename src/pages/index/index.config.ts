@@ -1,5 +1,10 @@
 export default definePageConfig({
   navigationStyle: 'custom',
-  navigationBarTitleText: '流心咸鸭蛋',
-  navigationBarTextStyle: 'black'
+  navigationBarTitleText: '小鸡高速跌下车了，快来救救它！',
+  navigationBarTextStyle: 'white',
+  renderOptions: {
+    lynx: {
+      enableCanvas: true,
+    },
+  },
 })

@@ -1,3 +1,8 @@
 export default definePageConfig({
-  navigationBarTitleText: '流心咸鸭蛋',
+  navigationBarTitleText: '小鸡高速跌下车了，快来救救它！',
+  renderOptions: {
+    lynx: {
+      enableCanvas: true,
+    },
+  },
 });

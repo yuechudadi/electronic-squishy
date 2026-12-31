@@ -1,81 +1,112 @@
-import { Canvas, Image, Text, View } from '@tarojs/components'
+import { Canvas, Text, View } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady, useUnload } from '@tarojs/taro'
 import { useCallback, useRef, useState } from 'react'
-import { useCustomNavLayout } from '@/hooks/use-custom-nav-layout'
-import { createSquishy, FEEL_PRESETS } from '@/game/squishy'
+import { createScopedThreejs, type MiniappRuntimeApi } from '@open-dy/threejs'
+import { measureCustomNavLayout } from '@/lib/custom-nav-layout'
+import { CustomNavSpace } from '@/components/custom-nav-space'
+import { getPointerPoint } from '@/lib/pointer'
+import { createGame } from '@/game/index.js'
 import audioAssets from '@/game/assets.json'
 import './index.css'
 
-const ITEMS = (audioAssets as any).items as {
-  id: string; name: string; type: 'crispy' | 'bingzhou' | 'paomo' | 'guodong'
-  desc: string; frames: string[]
-}[]
-const TYPE_LABEL: Record<string, string> = { crispy: '脆皮', bingzhou: '冰粥', paomo: '泡沫', guodong: '果冻' }
+type GameInstance = {
+  layout: (w: number, h: number, safe?: { top?: number; right?: number }) => void
+  start: () => void
+  pause: () => void
+  tap: (x: number, y: number) => string
+  pointerDown: (x: number, y: number, id?: number) => string
+  pointerMove: (x: number, y: number, id?: number) => string
+  pointerUp: (x: number, y: number, id?: number) => string
+  pointerCancel: (id?: number) => void
+  getPerf: () => Record<string, unknown>
+  dispose: () => void
+}
 
-type Game = ReturnType<typeof createSquishy>
+
+// 阶段错误码：E1 画布节点未就绪，E2 三维引擎创建失败，E3 游戏创建失败，
+// E4 布局启动失败，E5 运行帧失败。原文只进 console，不上屏堆叠。
+const BUILD_TAG = '版本 1.0.4'
+function stageFail(code: string, e?: any): string {
+  console.warn('[wwc] fail', code, String(e?.message || e || ''))
+  return `错误代码 ${code} · ${BUILD_TAG}`
+}
 
 export default function Index() {
-  const gameRef = useRef<Game | null>(null)
+  const gameRef = useRef<GameInstance | null>(null)
+  const threeRef = useRef<{ dispose: () => void } | null>(null)
   const activeRef = useRef(true)
   const visibleRef = useRef(true)
   const rectRef = useRef({ left: 0, top: 0, width: 0, height: 0 })
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [hintVisible, setHintVisible] = useState(true)
-  const [mud, setMud] = useState(false)
-  const [vibOn, setVibOn] = useState(true)
-  const [dexOpen, setDexOpen] = useState(false)
-  const [itemIdx, setItemIdx] = useState(0)
-  const [feelIdx, setFeelIdx] = useState(1)
-  const item = ITEMS[itemIdx]
-  const [toast, setToast] = useState('')
-  const [pressedBtn, setPressedBtn] = useState('')
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const showToast = useCallback((msg: string) => {
-    setToast(msg)
-    if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(''), 1600)
-  }, [])
-  const pressFx = useCallback((key: string) => {
-    setPressedBtn(key)
-    setTimeout(() => setPressedBtn(''), 180)
-  }, [])
-  const { paddingTop: navTop, paddingLeft: navLeft, paddingRight: navRight } = useCustomNavLayout()
+  const [failMsg, setFailMsg] = useState('')
 
   const init = useCallback((attempt = 0) => {
     if (gameRef.current || !activeRef.current) return
     const query = Taro.createSelectorQuery()
-    query.select('#sq-canvas').fields({ node: true, rect: true, size: true })
+    query.select('#wwc-canvas').fields({ node: true, rect: true, size: true })
     query.exec((results: any[]) => {
       if (!activeRef.current || gameRef.current) return
       const info = results?.[0]
       if (!info?.node || !info.width || !info.height) {
-        if (attempt < 10) setTimeout(() => init(attempt + 1), 200)
-        else setFailed(true)
+        if (attempt < 30) {
+          setTimeout(() => init(attempt + 1), 200)
+        } else {
+          setFailMsg(stageFail('E1'))
+          setFailed(true)
+        }
         return
       }
+      let stage = 'E2'
       try {
+        const nav = measureCustomNavLayout()
         let pixelRatio = 2
-        let webPreview = Taro.getEnv() === 'WEB'
         try {
           const sys = Taro.getSystemInfoSync() as any
           if (typeof sys?.pixelRatio === 'number' && sys.pixelRatio > 0) {
             pixelRatio = sys.pixelRatio
           }
-          const platform = String(sys?.platform || '')
-          if (platform.includes('web') || platform.includes('devtools')) webPreview = true
         } catch {
-          // 默认 2
+          // 取不到时默认 2（画布像素比约定）
         }
-        const game = createSquishy(info.node, {
+        // 真机关键修复：小程序 canvas 节点缓冲不会被 renderer.setSize 自动放大，
+        // 不预设 node.width/height 时缓冲只有逻辑尺寸，WebGL 视口却是逻辑尺寸×DPR，
+        // 画面只剩左下四分之一被拉满全屏（鸡跑右上角、极度模糊）。
+        // 对照组电子捏捏乐真机实证：手动 canvas.width = 逻辑宽 × DPR。
+        const bufferRatio = Math.min(pixelRatio, 3)
+        try {
+          info.node.width = Math.round(info.width * bufferRatio)
+          info.node.height = Math.round(info.height * bufferRatio)
+        } catch {
+          // 宿主不允许写时靠 game.layout 兜底再试
+        }
+        const THREE = createScopedThreejs(info.node, {
+          api: Taro as unknown as MiniappRuntimeApi,
+          displaySize: {
+            width: info.width,
+            height: info.height,
+            left: info.left || 0,
+            top: info.top || 0,
+          },
+        })
+        threeRef.current = THREE as unknown as { dispose: () => void }
+        stage = 'E3'
+        const game: GameInstance = createGame(THREE, info.node, {
           api: Taro,
           pixelRatio,
-          items: ITEMS,
-          webPreview,
-          audio: audioAssets as unknown as Record<string, string>,
-          onHint: (v) => { if (activeRef.current) setHintVisible(v) },
-          onMud: (v) => { if (activeRef.current) setMud(v) },
-          onFirstFrame: () => { if (activeRef.current) setReady(true) },
+          safeTop: nav.paddingTop,
+          safeRight: nav.paddingRight,
+          audio: audioAssets,
+          onFirstFrame: () => {
+            if (activeRef.current) setReady(true)
+          },
+          onError: (e: any) => {
+            if (activeRef.current) {
+              setFailMsg(stageFail('E5', e))
+              setReady(false)
+              setFailed(true)
+            }
+          },
         })
         gameRef.current = game
         rectRef.current = {
@@ -84,217 +115,118 @@ export default function Index() {
           width: info.width,
           height: info.height,
         }
+        stage = 'E4'
         game.layout(info.width, info.height)
         if (visibleRef.current) game.start()
-      } catch (error) {
-        console.warn('[squishy] init failed', error)
+        // 性能自检读数（沙箱浏览器 console 可见，真机不展示）
+        setTimeout(() => {
+          try {
+            console.log('[wwc-perf]', JSON.stringify(game.getPerf()))
+          } catch {
+            // 忽略
+          }
+        }, 8000)
+      } catch (error: any) {
+        setFailMsg(stageFail(stage, error))
         setFailed(true)
       }
     })
   }, [])
 
-  useReady(() => { init() })
+  useReady(() => {
+    init()
+  })
+
   useDidShow(() => {
     visibleRef.current = true
-    if (gameRef.current) gameRef.current.start()
-    else init()
+    if (gameRef.current) {
+      gameRef.current.start()
+    } else {
+      init()
+    }
   })
+
   useDidHide(() => {
     visibleRef.current = false
     gameRef.current?.pause()
   })
+
   useUnload(() => {
     activeRef.current = false
     gameRef.current?.dispose()
     gameRef.current = null
+    try {
+      threeRef.current?.dispose()
+    } catch {
+      // 忽略
+    }
+    threeRef.current = null
   })
 
-  const touchesOf = (e: any, changed: boolean) => {
-    const list = (changed ? e?.changedTouches : e?.touches) || []
+  // 滑动+点击共存：三段触摸转发给游戏内判定（tap/拖动/上滑）
+  const touchPoint = (e: any) => {
+    const point = getPointerPoint(e)
+    const game = gameRef.current
+    if (!point || !game) return null
     const rect = rectRef.current
-    const out: { id: number; x: number; y: number }[] = []
-    for (const t of list) {
-      const cx = typeof t?.x === 'number' ? t.x : t?.clientX ?? t?.pageX
-      const cy = typeof t?.y === 'number' ? t.y : t?.clientY ?? t?.pageY
-      if (typeof cx !== 'number' || typeof cy !== 'number') continue
-      out.push({
-        id: typeof t?.identifier === 'number' ? t.identifier : 1,
-        x: cx - rect.left,
-        y: cy - rect.top,
-      })
-    }
-    if (!out.length && typeof e?.clientX === 'number') {
-      out.push({ id: 1, x: e.clientX - rect.left, y: e.clientY - rect.top })
-    }
-    return out
+    return { game, x: point.clientX - rect.left, y: point.clientY - rect.top }
   }
   const onTouchStart = (e: any) => {
-    for (const t of touchesOf(e, true)) gameRef.current?.pointerDown(t.x, t.y, t.id)
+    const t = touchPoint(e)
+    if (t) t.game.pointerDown(t.x, t.y, 1)
   }
   const onTouchMove = (e: any) => {
-    for (const t of touchesOf(e, false)) gameRef.current?.pointerMove(t.x, t.y, t.id)
+    const t = touchPoint(e)
+    if (t) t.game.pointerMove(t.x, t.y, 1)
   }
   const onTouchEnd = (e: any) => {
-    for (const t of touchesOf(e, true)) gameRef.current?.pointerUp(t.x, t.y, t.id)
+    const t = touchPoint(e)
+    if (t) t.game.pointerUp(t.x, t.y, 1)
   }
-  const onTouchCancel = (e: any) => {
-    for (const t of touchesOf(e, true)) gameRef.current?.pointerCancel(t.id)
+  const onTouchCancel = () => {
+    gameRef.current?.pointerCancel(1)
   }
 
   return (
-    <View className="sq-root">
+    <View className="wwc-root">
+      <View className="wwc-navspace">
+        <CustomNavSpace />
+      </View>
       <Canvas
-        id="sq-canvas"
-        type="2d"
-        className="sq-canvas"
+        id="wwc-canvas"
+        type="webgl"
+        className="wwc-canvas"
         disableScroll
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
         onTouchCancel={onTouchCancel}
       />
-      <View className="sq-topbar" style={{ top: `${navTop + 8}px`, paddingLeft: `${Math.min(20, Math.max(16, navLeft))}px`, paddingRight: `${Math.min(20, Math.max(16, navRight))}px` }}>
-        <View
-          className="sq-icon-btn"
-          style={pressedBtn === 'dex' ? { transform: 'scale(0.9)', background: '#ffe9c9' } : undefined}
-          onClick={() => { pressFx('dex'); gameRef.current?.dex(); setDexOpen(true) }}
-        >
-          <Text className="sq-icon-glyph text-lg">▦</Text>
-          <Text className="sq-icon-label text-xs">图鉴</Text>
-        </View>
-        <View className="sq-title">
-          <Text className="sq-title-name text-2xl">{item.name}</Text>
-          <View className="sq-title-chip"><Text className="sq-title-type text-xs">{TYPE_LABEL[item.type]}捏捏</Text></View>
-        </View>
-        <View
-          className="sq-icon-btn"
-          style={{
-            opacity: vibOn ? 1 : 0.45,
-            transform: pressedBtn === 'vib' ? 'scale(0.9)' : undefined,
-            background: vibOn ? 'rgba(255, 252, 244, 0.85)' : '#b8a88f',
-          }}
-          onClick={() => {
-            pressFx('vib')
-            const v = gameRef.current?.toggleVib()
-            if (typeof v === 'boolean') {
-              setVibOn(v)
-              showToast(v ? '震动已开' : '震动已关')
-            }
-          }}
-        >
-          <Text className="sq-icon-glyph text-lg">≋</Text>
-          <Text className="sq-icon-label text-xs">{vibOn ? '震动开' : '震动关'}</Text>
-        </View>
-      </View>
-      {mud ? (
-        <View className="sq-mud text-base">
-          <Text>成泥了 · 壳碎了一地，心是软的</Text>
-        </View>
-      ) : null}
-      {hintVisible ? (
-        <View className="sq-hint text-sm">
-          <Text>{item.type === 'crispy' ? '随便捏，捏哪儿裂哪儿' : item.type === 'bingzhou' ? '随便揉，颗粒推来推去' : item.type === 'paomo' ? '压扁它，看它慢慢弹回来' : '戳它，看它晃'}</Text>
-        </View>
-      ) : null}
-      <View className="sq-bottombar">
-        <View className="sq-tray-feel-row">      <View
-        className="sq-feel-btn"
-        style={pressedBtn === 'feel' ? { transform: 'scale(0.94)', background: '#ffe9c9' } : undefined}
-        onClick={() => {
-          pressFx('feel')
-          const nf = gameRef.current?.setFeel(feelIdx + 1)
-          if (typeof nf === 'number') { setFeelIdx(nf); showToast(`手感：${FEEL_PRESETS[nf].name}`) }
-        }}
-      >
-        <Text className="sq-feel-text text-sm">手感 · {FEEL_PRESETS[feelIdx].name}</Text>
-      </View>
-        </View>
-        <View className="sq-tray-actions">
-        <View
-          className="sq-btn sq-btn-reset"
-          style={pressedBtn === 'reset' ? { transform: 'scale(0.94)', background: '#ffe9c9' } : undefined}
-          onClick={() => { pressFx('reset'); gameRef.current?.reset(); showToast('换了一个完整的，重新捏') }}
-        >
-          <Text className="sq-btn-text-reset text-lg">↺ 重捏</Text>
-        </View>
-        <View
-          className="sq-btn sq-btn-next"
-          style={pressedBtn === 'next' ? { transform: 'scale(0.94)', background: '#14503a' } : undefined}
-          onClick={() => {
-            pressFx('next')
-            const ni = gameRef.current?.next()
-            if (typeof ni === 'number') { setItemIdx(ni); setMud(false); showToast(`${ITEMS[ni].name}来了，捏它`) }
-          }}
-        >
-          <Text className="sq-btn-text-next text-lg">下一个 →</Text>
-        </View>
-        </View>
-      </View>
-      {toast ? (
-        <View className="sq-toast">
-          <Text className="sq-toast-text text-base">{toast}</Text>
-        </View>
-      ) : null}
-      {dexOpen ? (
-        <View className="sq-dex-mask" onClick={() => setDexOpen(false)}>
-          <View className="sq-dex-panel" style={{ paddingLeft: 18, paddingRight: 18 }} onClick={(e: any) => e?.stopPropagation?.()}>
-            <View className="sq-dex-head">
-              <View className="sq-dex-head-text">
-                <Text className="sq-dex-title text-xl">捏捏图鉴</Text>
-                <Text className="sq-dex-sub text-sm">30 款 · 点哪款捏哪款</Text>
-              </View>
-              <View className="sq-dex-x" onClick={() => { setDexOpen(false); showToast('回去捏啦') }}>
-                <Text className="sq-dex-x-text text-base">✕</Text>
-              </View>
-            </View>
-            <View className="sq-dex-scroll" style={{ width: '100%' }}>
-              {(['crispy', 'bingzhou', 'paomo', 'guodong'] as const).map((t) => (
-                <View key={t}>
-                  <Text className="sq-dex-group text-base">{TYPE_LABEL[t]} · {ITEMS.filter((x) => x.type === t).length}款</Text>
-                  <View className="sq-dex-grid">
-                    {ITEMS.map((it, i) => it.type !== t ? null : (
-                      <View
-                        key={it.id}
-                        className={i === itemIdx ? 'sq-dex-cell sq-dex-cell-on' : 'sq-dex-cell'}
-                        onClick={() => {
-                          gameRef.current?.setItem(i)
-                          setItemIdx(i)
-                          setMud(false)
-                          setDexOpen(false)
-                          showToast(`${it.name}，捏它`)
-                        }}
-                      >
-                        <Image className="sq-dex-thumb" src={it.frames[0]} mode="aspectFill" />
-                        <Text className="sq-dex-cell-name text-sm">{it.name}</Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              ))}
-            </View>
-            <View
-              className="sq-btn sq-btn-next sq-dex-close"
-              style={pressedBtn === 'dexclose' ? { transform: 'scale(0.94)' } : undefined}
-              onClick={() => { pressFx('dexclose'); setDexOpen(false); showToast('回去捏啦') }}
-            >
-              <Text className="sq-btn-text-next text-lg">开始捏</Text>
-            </View>
-          </View>
-        </View>
-      ) : null}
       {!ready ? (
-        <View className="sq-overlay" onClick={() => { showToast('正在装袋，马上好'); if (failed) { setFailed(false); init() } }}>
-          <Text className="sq-overlay-title text-2xl">电子捏捏乐</Text>
-          <Text className="sq-overlay-sub text-sm">
-            {failed ? '没捏成，点这里重试' : '正在装袋…'}
+        <View className="wwc-overlay">
+          <Text className="wwc-overlay-title text-2xl">小鸡跌下车了，快救它！</Text>
+          <Text className="wwc-overlay-sub text-base">
+            {failed ? '上高速失败，点这里重试' : '正在上高速…'}
           </Text>
+          {failed && failMsg ? (
+            <Text className="wwc-overlay-err text-base">{failMsg}</Text>
+          ) : (
+            <Text className="wwc-overlay-err text-base">{BUILD_TAG}</Text>
+          )}
           {failed ? (
             <View
-              className="sq-btn sq-btn-next"
-              style={{ flex: 'none', width: '160px', marginTop: '18px' }}
-              onClick={() => { setFailed(false); init() }}
+              className="wwc-retry"
+              onClick={() => {
+                setFailed(false)
+                setFailMsg('')
+                try { gameRef.current?.dispose() } catch { /* 忽略 */ }
+                gameRef.current = null
+                try { threeRef.current?.dispose() } catch { /* 忽略 */ }
+                threeRef.current = null
+                init()
+              }}
             >
-              <Text className="sq-btn-text-next text-lg">重试</Text>
+              <Text className="wwc-retry-text text-base">重试</Text>
             </View>
           ) : null}
         </View>

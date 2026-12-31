@@ -1,20 +1,20 @@
 {
-  "AppID": "ttd278a4c54c3b836401",
-  "CardAppID": "tt726704daec24234122",
-  "PlanName": "电子捏捏乐 - 流心咸鸭蛋投放计划",
+  "AppID": "ttdd1faba2435ca1fd01",
+  "CardAppID": "tt3d164baba35541f622",
+  "PlanName": "小鸡救援小游戏 - 跌下车投放计划",
   "TemplateType": 5,
   "TemplateStyleType": 6,
   "DataFetchMode": "dynamic",
-  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7724983937551616794_ext/imagex-q75/cab2b2efa7f2.png",
-  "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7703969601052379938_ext/a1a7e4139985.mp3",
-  "Button": "来捏一捏",
-  "RecommendReasonPrefix": "捏捏",
-  "RecommendReasonSuffix": "流心咸鸭蛋",
-  "PrimaryColor": "#6d4e2c",
+  "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7724970172263566099_ext/db100d153b3e.png",
+  "BgMusicUrl": "https://p9-dy.byteimg.com/obj/7e910003c4819b41823b",
+  "Button": "快来救它",
+  "RecommendReasonPrefix": "跌下车了",
+  "RecommendReasonSuffix": "快来救救它",
+  "PrimaryColor": "#26272f",
   "ContentInfoList": [
     {
       "PageIndex": "pages/index/index",
-      "PageURL": "https://www.iesdouyin.com/share/microapp/?token=OEY1QUY1RjAyMDI2NzZqdnBhcmN5&share_channel=copy"
+      "PageURL": "https://www.iesdouyin.com/share/microapp/?token=ODA1NEU5QURBMDFBNzZqdnBhanlh&share_channel=copy"
     }
   ],
   "BgmConfig": {
