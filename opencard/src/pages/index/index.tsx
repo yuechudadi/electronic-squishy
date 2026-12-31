@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { localPoint, measureCanvas } from '@/game/huabu'
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, Text, View } from "@tarojs/components";
 import { useCardTaro } from "@tarojs/taro";
 import { navigateToMiniProgram } from "@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard";
-import { createMatch3 } from "@/game/match3";
+import { createXiaoxiaole } from "@/game/xiaoxiaole";
 import assets from "@/game/assets.json";
 import "./index.css";
 
@@ -16,12 +17,29 @@ export default function IndexPage() {
   const [failed, setFailed] = useState(false);
   const [ctaPressed, setCtaPressed] = useState(false);
 
+  const refresh = useCallback(() => {
+    const game = gameRef.current
+    const api = taroRef.current
+    if (!game || !api) return
+    const query = api.createSelectorQuery()
+    query.select('#m3-card-canvas').fields({ rect: true, size: true })
+    query.exec((results: any[]) => {
+      const info = results?.[0]
+      if (gameRef.current !== game || !info?.width || !info.height) return
+      const { rect } = measureCanvas(info, api)
+      const prev = rectRef.current
+      rectRef.current = rect
+      if (prev.width !== rect.width || prev.height !== rect.height) game.layout(rect.width, rect.height)
+    })
+  }, [])
+
   const init = (attempt = 0) => {
     const taro = taroRef.current;
     if (!taro || gameRef.current) return;
     const query = taro.createSelectorQuery();
     query.select("#m3-card-canvas").fields({ node: true, rect: true, size: true });
     query.exec((results: any[]) => {
+      if (gameRef.current || taroRef.current !== taro) return;
       const info = results?.[0];
       if (!info?.node || !info.width || !info.height) {
         if (attempt < 20) setTimeout(() => init(attempt + 1), 300);
@@ -29,46 +47,22 @@ export default function IndexPage() {
         return;
       }
       try {
-        let pixelRatio = 2;
-        try {
-          const sys = taro.getSystemInfoSync?.() as any;
-          if (typeof sys?.pixelRatio === "number" && sys.pixelRatio > 0) {
-            pixelRatio = sys.pixelRatio;
-          }
-        } catch {
-          // 默认 2
-        }
-        // 真机修复:创建前预设缓冲=显示尺寸xDPR;尺寸单位归一化同落地页。
-        let viewW = info.width, viewH = info.height
-        try {
-          const sys2 = taro.getSystemInfoSync?.() as any
-          if (sys2?.windowWidth && viewW > sys2.windowWidth * 1.2) {
-            const k = viewW / sys2.windowWidth
-            viewW = sys2.windowWidth; viewH = viewH / k
-          }
-        } catch {}
-        try {
-          info.node.width = Math.round(viewW * Math.min(pixelRatio, 3))
-          info.node.height = Math.round(viewH * Math.min(pixelRatio, 3))
-        } catch {}
-        const game = createMatch3(info.node, {
+        const { rect, pixelRatio } = measureCanvas(info, taro)
+        const game = createXiaoxiaole(info.node, {
           api: taro,
           pixelRatio,
           assets: (assets as any).images,
           audio: (assets as any).audio,
           tapOnly: true,
         });
-        gameRef.current = game;
-        rectRef.current = {
-          left: info.left || 0,
-          top: info.top || 0,
-          width: viewW,
-          height: viewH,
-        };
-        game.layout(viewW, viewH);
+        game.layout(rect.width, rect.height)
+        rectRef.current = rect
+        gameRef.current = game
+        setFailed(false)
+        setTimeout(() => refresh(), 600)
         game.start();
       } catch (error) {
-        console.warn("[match3-card] init failed", error);
+        console.warn("[xiaoxiaole-card] init failed", error);
         setFailed(true);
       }
     });
@@ -80,37 +74,20 @@ export default function IndexPage() {
   });
 
   useEffect(() => {
+    const api = taroRef.current
+    api?.onWindowResize?.(refresh)
     return () => {
+      api?.offWindowResize?.(refresh)
+      taroRef.current = null
       gameRef.current?.dispose();
       gameRef.current = null;
     };
-  }, []);
+  }, [refresh]);
 
   const onCanvasClick = (e: any) => {
-    const rect = rectRef.current;
-    if (!rect.width) return;
-    const t = e?.changedTouches?.[0] || e?.touches?.[0];
-    const candidates: Array<[number, number]> = [];
-    if (t && typeof t.pageX === "number" && typeof t.pageY === "number") {
-      candidates.push([t.pageX - rect.left, t.pageY - rect.top]);
-    }
-    if (e?.detail && typeof e.detail.x === "number" && typeof e.detail.y === "number") {
-      candidates.push([e.detail.x - rect.left, e.detail.y - rect.top]);
-      candidates.push([e.detail.x, e.detail.y]);
-    }
-    if (t && typeof t.x === "number" && typeof t.y === "number") {
-      candidates.push([t.x, t.y]);
-    }
-    const hit = candidates.find(
-      ([x, y]) => x >= 0 && x <= rect.width && y >= 0 && y <= rect.height
-    );
-    if (!hit) return;
-    try {
-      taroRef.current?.vibrateShort?.({ type: "light" });
-    } catch {
-      // 不支持震动时静默
-    }
-    gameRef.current?.pointerDown(hit[0], hit[1]);
+    const hit = localPoint(e, rectRef.current)
+    if (!hit) return
+    gameRef.current?.pointerDown(hit.x, hit.y)
     gameRef.current?.pointerUp();
   };
 
