@@ -6,16 +6,18 @@ export function createTaozhu(canvas: any, opts: any) {
 const api = opts.api;
 const ctx = canvas.getContext('2d');
 const W=450,H=800,CX=185; // play center left-of-middle: right side reserved for Douyin UI
-let DPR=Math.min(opts.pixelRatio||2,3),scale=1,ox=0,oy=0,viewW=450,viewH=800;
+const DPR=Math.min(opts.pixelRatio||2,3);
+let ratioX=1,ratioY=1,scale=1,ox=0,oy=0,viewW=450,viewH=800;
 const OUT='#462722';
 let best=0;try{best=+api.getStorageSync('taozhuBest')||0}catch(e){}
 let muted=false;
+try{muted=api.getStorageSync('taozhuMuted')==='1'}catch{}
+function stopSounds(){for(const a of Object.values(audioPool)){try{a.stop()}catch{}}}
 const audioPool={};
 function playTone(name){if(muted)return;const url=opts.audio&&opts.audio[name];if(!url)return;
  try{let a=audioPool[name];
-  if(!a&&typeof api.createInnerAudioContext==='function'){a=api.createInnerAudioContext();a.src=url;audioPool[name]=a}
+  if(!a&&typeof api.createInnerAudioContext==='function'){a=api.createInnerAudioContext();a.volume=.42;a.src=url;audioPool[name]=a}
   if(a){try{a.stop()}catch(e){} a.play()}}catch(e){}}
-function audio(){}
 const sThrow=()=>playTone('throw');
 const sCatch=()=>playTone('catch');
 const sPerfect=()=>playTone('perfect');
@@ -27,7 +29,8 @@ const IMG={};
 for(const k in opts.assets){let im=null;
  try{im=typeof canvas.createImage==='function'?canvas.createImage():null}catch(e){}
  if(!im&&typeof Image!=='undefined')im=new Image();
- if(im){im.onload=()=>{im.__ok=true};im.src=opts.assets[k];IMG[k]=im}}
+ if(im){IMG[k]=im;im.onload=()=>{im.__ok=true};im.onerror=()=>{im.__ok=false};
+  try{im.src=opts.assets[k]}catch{im.__ok=false}}}
 const ROWS=[{bottom:302,sc:.76,spd:52},{bottom:428,sc:.92,spd:40},{bottom:556,sc:1.08,spd:30}];
 const TYPES=[ // type, weight
  ['yier',36],['bubu',12],['honey',12],['tea',11],['cake',9],
@@ -40,15 +43,15 @@ function pickType(){let r=Math.random()*100;for(const t of TYPES){if((r-=t[1])<0
 let S;
 function newGame(){
  S={state:'play',t:0,time:45,score:0,combo:0,bestCombo:0,caught:0,throws:0,
-    prizes:[],ring:null,aim:null,parts:[],texts:[],hint:true,overT:0,shake:0,flash:0,lastSec:46,shield:false,showScore:0,help:false};
- for(let r=0;r<3;r++)for(let i=0;i<3;i++)spawnPrize(r,70+i*115+Math.random()*20);
+    prizes:[],ring:null,aim:null,parts:[],texts:[],hint:true,overT:0,shake:0,flash:0,started:false,shield:false,showScore:0,help:false};
+ for(let r=0;r<3;r++)for(let i=0;i<4;i++)spawnPrize(r,68+i*118,r===0&&i===1?'yier':null);
 }
-function spawnPrize(row,x){
- const type=pickType();
+function spawnPrize(row,x,initial){
+ const type=initial||pickType();
  const sc=ROWS[row].sc;
  S.prizes.push({row,type,pts:pointsFor(type,row),x:x??(50+Math.random()*280),sc,
-   dir:row%2?-1:1,spd:ROWS[row].spd,pop:0,
-   expr:(Math.random()*4)|0,phase:Math.random()*6.28,state:'idle',ct:0,respawn:0,img:variantFor(type)});
+   dir:row%2?-1:1,spd:ROWS[row].spd,
+   phase:Math.random()*6.28,state:'idle',ct:0,respawn:0,img:variantFor(type)});
 }
 function variantFor(type){
  if(type==='yier')return 'yier'+(1+((Math.random()*5)|0));
@@ -60,18 +63,36 @@ function prizeH(p){return (p.type==='bubu'?62:56)*p.sc}
 const HEAD_OFF={yier:64,gold:64,bubu:66,honey:58,tea:62,cake:52,star:38,heart:32,chili:48};
 function headCY(p){return ROWS[p.row].bottom-(HEAD_OFF[p.type]||56)*p.sc}
 function prizeCY(p){return headCY(p)} // ring target = head, not body
-function nearestHead(lx,ly){let bestP=null,bestD=1e9;
- for(const p of S.prizes){if(p.state!=='idle')continue;
-   const dx=(lx-p.x)/(42*p.sc),dy=(ly-headCY(p))/(30*p.sc),d=dx*dx+dy*dy;
-   if(d<bestD){bestD=d;bestP=p}}
- return{p:bestP,d:bestD}}
-
-function throwRing(lx,ly){
- if(S.state!=='play'||S.ring)return false;
- S.hint=false;S.throws++;audio();sThrow();
- const near=nearestHead(lx,ly);
- if(near.p&&near.d<=1.7){lx+=(near.p.x-lx)*.55;ly+=(headCY(near.p)-ly)*.55}
- S.ring={t:0,dur:.55,sx:262,sy:688,lx,ly,x:262,y:688,rot:0,landed:0,hit:null};
+// 头部纵向容差小于头心到躯干的距离，吸附不能把身体修正为命中。
+function nearestHead(lx,ly){
+ let target=null,d=Infinity;
+ for(const p of S.prizes){
+   if(p.state!=='idle'||p.x<20||p.x>354)continue;
+   const dy=(ly-headCY(p))/p.sc;
+   if(Math.abs(dy)>24)continue;
+   const dist=((lx-p.x)/(40*p.sc))**2+(dy/24)**2;
+   if(dist<d){d=dist;target=p}
+ }
+ return {p:target,d};
+}
+const FLIGHT=.55;
+function speed(p){return p.dir*p.spd*(1+Math.max(0,45-S.time)/45*.55)}
+function trajectory(lx,ly,k){
+ return {x:262+(lx-262)*k,y:688+(ly-688)*k-Math.sin(k*Math.PI)*(70+Math.abs(688-ly)*.22)}
+}
+function aimTarget(x,y){
+ const near=nearestHead(x,y);
+ if(!near.p||near.d>1.3)return {lx:x,ly:y,p:null};
+ const p=near.p;
+ const lead=p.x+speed(p)*FLIGHT;
+ if(lead<20||lead>354)return {lx:x,ly:y,p:null};
+ return {lx:lead+(x-p.x)*.55,ly:headCY(p)+(y-headCY(p))*.55,p};
+}
+function throwRing(x,y){
+ if(S.state!=='play'||S.time<=0||S.ring)return false;
+ S.hint=false;S.started=true;S.throws++;sThrow();
+ const {lx,ly}=aimTarget(x,y);
+ S.ring={t:0,dur:FLIGHT,sx:262,sy:688,lx,ly,x:262,y:688,rot:0,landed:0,hit:null};
  return true;
 }
 function landRing(){
@@ -87,7 +108,7 @@ function landRing(){
      try{api.vibrateShort&&api.vibrateShort({type:'medium'})}catch(e){}
    }else if(bestP.type==='star'){
      S.combo++;S.bestCombo=Math.max(S.bestCombo,S.combo);S.caught++;
-     S.time=Math.min(50,S.time+5);
+     S.time+=5;
      addText(bestP.x,prizeCY(bestP)-52,'幸运星 +5秒','#a8e6cf',27);sPerfect();
    }else if(bestP.type==='heart'){
      S.combo++;S.bestCombo=Math.max(S.bestCombo,S.combo);S.caught++;
@@ -98,13 +119,13 @@ function landRing(){
      const mul=1+Math.min(3,((S.combo-1)/3)|0);
      const gain=bestP.pts*mul+(perfect?PERFECT_BONUS[bestP.row]:0);
      S.score+=gain;
-     addText(bestP.x,prizeCY(bestP)-52,(perfect?'完美 +':'+')+gain,
+     addText(bestP.x,prizeCY(bestP)-52,(bestP.type==='gold'?'金色一二 ':'')+(perfect?'完美 +':'+')+gain,
        bestP.row===0?'#ffd166':'#fff',perfect?30:25);
-     if(bestP.type==='gold'){S.flash=1;addText(bestP.x,prizeCY(bestP)-92,'金色一二！','#ffd166',26)}
-     sCatch(S.combo);if(perfect)sPerfect();
+     if(bestP.type==='gold')S.flash=1;
+     if(perfect)sPerfect();else sCatch();
      try{api.vibrateShort&&api.vibrateShort({type:perfect?'medium':'light'})}catch(e){}
    }
-   if(S.combo>=3)addText(CX,190,'连套 ×'+S.combo+'！','#f78fb8',30);
+
  }else{
    const near=bestD<2.6;
    if(S.shield&&S.combo>0){S.shield=false;
@@ -117,48 +138,23 @@ function landRing(){
 function burst(x,y,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=60+Math.random()*180;
  S.parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-110,life:1,type:i%3,rot:Math.random()*6})}}
 function addText(x,y,str,col,size){S.texts.push({x,y,str,col,size:size||24,t:0})}
-function gameOver(){S.state='over';S.overT=0;S.aim=null;sOver();
+function gameOver(){drag=null;S.showScore=S.score;S.state='over';S.overT=0;S.aim=null;sOver();
  if(S.score>best){best=S.score;try{api.setStorageSync('taozhuBest',best)}catch(e){}}}
 
 function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
 // round bear团子, origin at bottom-center. bubu drawn 1.1x yier by caller sizes.
-function drawBear(kind,w,h,expr,squash,gold){
- const bubu=kind==='bubu';
- const sy=1-.24*squash,sx=1+.16*squash;
- ctx.save();ctx.scale(sx,sy);ctx.translate(-w/2,0);
- const body=bubu?'#d9ab8c':(gold?'#fff3cf':'#ffffff'),cheek=bubu?'#f0c590':'#f7c3c8';
- const er=Math.min(19,w*.12);
- for(const s of[-1,1]){const ex=w/2+s*w*.36,ey=-h+er*.35;
-   ctx.beginPath();ctx.arc(ex,ey,er,0,6.29);
-   ctx.fillStyle=bubu?'#c99771':'#462722';ctx.fill();ctx.lineWidth=4;ctx.strokeStyle=OUT;ctx.stroke();
-   if(bubu){ctx.beginPath();ctx.arc(ex,ey,er*.55,0,6.29);ctx.fillStyle='#8a5a3b';ctx.fill()}}
- rr(0,-h,w,h,Math.min(48,h*.48));
- ctx.fillStyle=body;ctx.fill();ctx.lineWidth=4.5;ctx.strokeStyle=OUT;ctx.stroke();
- for(const s of[-1,1]){ctx.beginPath();ctx.ellipse(w/2+s*w*.26,-3,Math.min(15,w*.09),6,0,0,6.29);
-   ctx.fillStyle=bubu?'#c99771':'#462722';ctx.fill()}
- const cr=Math.min(21,w*.13),cy=-h*.34;
- for(const s of[-1,1]){ctx.beginPath();ctx.arc(w/2+s*w*.33,cy,cr,0,6.29);ctx.fillStyle=cheek;ctx.fill()}
- const ey=-h*.44,exo=Math.min(34,w*.17);
- ctx.strokeStyle=OUT;ctx.fillStyle=OUT;ctx.lineWidth=4;ctx.lineCap='round';
- const eye=(x,closed)=>{if(closed){ctx.beginPath();ctx.arc(x,ey+3,7,3.4,6.0);ctx.stroke()}
-   else{ctx.beginPath();ctx.arc(x,ey,5.2,0,6.29);ctx.fill()}};
- if(expr===9||expr===2)eye(w/2-exo,true);else eye(w/2-exo,false);
- if(expr===9)eye(w/2+exo,true);else eye(w/2+exo,false);
- const my=-h*.32,mw=Math.max(6,Math.min(9,w*.075)); // w mouth at cheek line, NO nose
- ctx.lineWidth=3.6;ctx.strokeStyle=OUT;
- for(const s of[-1,1]){ctx.beginPath();ctx.arc(w/2+s*mw/2,my,mw/2,0.1*Math.PI,0.9*Math.PI);ctx.stroke()}
- if(expr===3){ctx.beginPath();ctx.ellipse(w/2,my+8,5,6.5,0,0,6.29);ctx.fillStyle='#f49ac1';ctx.fill();
-   ctx.lineWidth=2.6;ctx.strokeStyle=OUT;ctx.stroke()}
- if(!bubu){ // thin black collar band + small black bowtie, both
-   const bw=Math.min(11,w*.1);
-   ctx.beginPath();ctx.moveTo(w/2-bw*1.5,-9);ctx.quadraticCurveTo(w/2,-3,w/2+bw*1.5,-9);
-   ctx.lineWidth=3.4;ctx.strokeStyle='#2b1a16';ctx.stroke();
-   ctx.fillStyle='#2b1a16';
-   for(const s of[-1,1]){ctx.beginPath();ctx.moveTo(w/2,-7);
-     ctx.lineTo(w/2+s*bw,-7-bw*.55);ctx.lineTo(w/2+s*bw,-7+bw*.55);ctx.closePath();ctx.fill()}
-   ctx.beginPath();ctx.arc(w/2,-7,Math.max(2,bw*.3),0,6.29);ctx.fill()}
- ctx.restore();
+// 保留原图，避免宿主没有 naturalWidth 或加载失败时绘制异常。
+function drawPhoto(im,height,width,label){
+ const w=im?.naturalWidth||im?.width,h=im?.naturalHeight||im?.height;
+ if(im?.__ok&&w>0&&h>0){
+  const dw=Math.min(width,height*w/h),dh=dw*h/w;
+  ctx.drawImage(im,-dw/2,-(height+dh)/2,dw,dh);
+  return;
+ }
+ ctx.save();ctx.fillStyle='#fffaf2';rr(-width*.34,-height*.86,width*.68,height*.62,10);ctx.fill();
+ ctx.textAlign='center';ctx.fillStyle=OUT;ctx.font='900 '+Math.round(height*.22)+'px system-ui';
+ ctx.fillText(label,0,-height*.48,width*.63);ctx.restore();
 }
 function heart(x,y,s,col){ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.beginPath();
  ctx.moveTo(0,4);ctx.bezierCurveTo(-7,-3,-3,-9,0,-4);ctx.bezierCurveTo(3,-9,7,-3,0,4);
@@ -170,7 +166,6 @@ function star(x,y,s,col){ctx.save();ctx.translate(x,y);ctx.rotate(.4);ctx.beginP
 function drawItem(p){
  const sc=p.sc,bob=Math.sin(S.t*3+p.phase)*2.5;
  ctx.save();ctx.translate(p.x,ROWS[p.row].bottom+bob*.4);
- if(p.pop>0){const k=1-p.pop/.32,e=1-Math.pow(1-k,3);ctx.scale(.4+.6*e,.4+.6*e)}
  // pedestal shadow
  ctx.beginPath();ctx.ellipse(0,3,prizeW(p)*.52,7*sc,0,0,6.29);
  ctx.fillStyle='rgba(40,20,50,.28)';ctx.fill();
@@ -183,11 +178,7 @@ function drawItem(p){
    ctx.fillStyle=p.type==='bubu'?'#f7c3c8':'#a8d8ea';ctx.fill();
    ctx.lineWidth=3;ctx.strokeStyle=OUT;ctx.stroke();
    const im=p.img&&IMG[p.img];
-   if(im&&im.__ok||im.complete){
-     const dh=92*sc*(p.type==='bubu'?1.1:1),dw=dh*im.naturalWidth/im.naturalHeight;
-     const sq=p.state==='caught'?Math.sin(p.ct*18)*.12:Math.sin(S.t*4+p.phase)*.02;
-     ctx.save();ctx.scale(1+sq*.6,1-sq);ctx.drawImage(im,-dw/2,-dh,dw,dh);ctx.restore();
-   }else drawBear(p.type==='bubu'?'bubu':'yier',prizeW(p),prizeH(p),p.expr,0,p.type==='gold');
+   drawPhoto(im,92*sc*(p.type==='bubu'?1.1:1),102*sc,p.type==='bubu'?'布布':p.type==='gold'?'金色一二':'一二');
    if(p.type==='gold')star(38*sc,-92*sc,11*sc,'#ffd166');
  }else if(p.type==='star'){
    ctx.save();ctx.translate(0,-38*sc);ctx.rotate(Math.sin(S.t*3+p.phase)*.12);
@@ -253,19 +244,20 @@ function drawItem(p){
    heart(-w*.28,-h*.32,1.1*sc,'#f78fb8');heart(w*.28,-h*.32,1.1*sc,'#f78fb8');
  }
  ctx.restore();
+ if(p.x<35||p.x>344)return;
  // price tag pinned to shelf front edge, colour shows row value / special
  const tag=p.type==='star'?'+5秒':p.type==='heart'?'护连套':
    p.type==='chili'?'-20分':p.pts+'分';
  const tagBg=p.type==='gold'?'#ffd166':p.type==='star'?'#a8e6cf':
    p.type==='heart'?'#ffd6e7':p.type==='chili'?'#ffb3b3':
    p.row===0?'#ffe9a8':p.row===1?'#fffaf2':'#e8f6ff';
- const tagW=tag.length>3?62:46;
+ const tagW=Math.max(46,tag.length*15+9);
  ctx.save();ctx.translate(p.x,ROWS[p.row].bottom+11);
  rr(-tagW/2,-10,tagW,20,10);ctx.fillStyle=tagBg;ctx.fill();
  ctx.lineWidth=2.5;ctx.strokeStyle=OUT;ctx.stroke();
  ctx.fillStyle=p.type==='chili'?'#8f1d2c':'#462722';
  ctx.font='900 15px system-ui';ctx.textAlign='center';
- ctx.fillText(tag,0,5.5);ctx.restore();
+ ctx.fillText(tag,0,5.5,tagW-6);ctx.restore();
 }
 function drawHeadRing(p,k){
  const sc=p.sc,cx=p.x,cy=headCY(p)+10*sc;
@@ -288,47 +280,47 @@ function drawRing(x,y,r,rot,alpha){
  ctx.restore();
 }
 
-let last=performance.now();
 function frame(now){
- let dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();}
-function update(dt){S.t+=dt;
- if(S.help||S.frozen)return;
+ const elapsed=lastT===null?0:Math.max(0,Math.min(.25,(now-lastT)/1000));
+ lastT=now;
+ // 低帧率下也按实际经过的时间倒计时，并以小步推进碰撞。
+ for(let left=elapsed;left>0;left-=1/60)update(Math.min(left,1/60));
+ draw();
+}
+function update(dt){
+ if(S.help)return;
+ S.t+=dt;
  S.showScore+=(S.score-S.showScore)*Math.min(1,dt*9);
  if(Math.abs(S.score-S.showScore)<1)S.showScore=S.score;
  S.shake=Math.max(0,S.shake-dt);
- if(S.state==='play'){
-   S.time-=dt;
-   const sec=Math.ceil(S.time);
-   if(sec!==S.lastSec){S.lastSec=sec;if(sec<=5&&sec>0)tone(990,0,.09,'sine',.10)}
-   if(S.time<=0){S.time=0;gameOver()}
- }
+ if(S.state==='play'&&S.started)S.time=Math.max(0,S.time-dt);
  if(S.state==='over')S.overT+=dt;
- const ramp=1+(45-Math.max(0,S.time))/45*.55; // shelves speed up as time runs down
  for(const p of S.prizes){
-   if(p.pop>0)p.pop-=dt;
-   if(p.state==='idle'&&S.state==='play'){
-     p.x+=p.dir*p.spd*ramp*dt;
-     if(p.x<-56)p.x=436;if(p.x>436)p.x=-56; // wrap offscreen, spacing preserved
-   }else if(p.state==='caught'){
+   // 被套中和补货中的槽位仍跟随传送带，防止奖品越玩越重叠。
+   if(S.state==='play'){
+     p.x+=speed(p)*dt;
+     if(p.x<-50)p.x+=472;if(p.x>422)p.x-=472;
+   }
+   if(p.state==='caught'){
      p.ct+=dt;
      if(p.ct>.62){p.state='gone';p.respawn=.75}
    }else if(p.state==='gone'){
      p.respawn-=dt;
      if(p.respawn<=0&&S.state==='play'){ // respawn in place with a fresh type
-       const type=pickType();p.type=type;p.pts=pointsFor(type,p.row);p.state='idle';p.pop=.32;
+       const type=pickType();p.type=type;p.pts=pointsFor(type,p.row);p.state='idle';
        // respawn in the same slot: conveyor spacing never collapses
-       p.expr=(Math.random()*4)|0;p.img=variantFor(type);
+       p.img=variantFor(type);
      }
    }
  }
  if(S.ring){const r=S.ring;r.t+=dt;
    if(!r.landed){const k=Math.min(1,r.t/r.dur);
-     r.x=r.sx+(r.lx-r.sx)*k;
-     r.y=r.sy+(r.ly-r.sy)*k-Math.sin(k*Math.PI)*(70+Math.abs(r.sy-r.ly)*.22);
+     Object.assign(r,trajectory(r.lx,r.ly,k));
      r.rot+=dt*5;
      if(k>=1){r.x=r.lx;r.y=r.ly;landRing()}
    }else if(r.t>.62)S.ring=null;
  }
+ if(S.state==='play'&&S.time<=0&&(!S.ring||S.ring.landed))gameOver();
  for(const p of S.parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=420*dt;p.life-=dt*.85;p.rot+=dt*3}
  S.parts=S.parts.filter(p=>p.life>0);
  for(const t of S.texts){t.t+=dt;t.y-=44*dt}
@@ -337,7 +329,7 @@ function update(dt){S.t+=dt;
 }
 function draw(){
  if(!ctx)throw new Error('no ctx');
- ctx.setTransform(DPR,0,0,DPR,0,0);
+ ctx.setTransform(ratioX,0,0,ratioY,0,0);
  const g=ctx.createLinearGradient(0,0,0,viewH);
  g.addColorStop(0,'#3a2b52');g.addColorStop(.55,'#6a4a7a');g.addColorStop(1,'#a86a8a');
  ctx.fillStyle=g;ctx.fillRect(0,0,viewW,viewH);
@@ -376,6 +368,7 @@ function draw(){
  // ground
  ctx.fillStyle='#5c4066';rr(-20,640,W+40,180,26);ctx.fill();
  ctx.fillStyle='#6d4c78';rr(-20,640,W+40,18,9);ctx.fill();
+ ctx.save();ctx.beginPath();ctx.rect(4,188,371,395);ctx.clip();
  // prizes far -> near
  for(let r=0;r<3;r++)for(const p of S.prizes)
    if(p.row===r&&p.state!=='gone')drawItem(p);
@@ -387,34 +380,36 @@ function draw(){
    const r=S.ring,bounce=Math.abs(Math.sin(r.t*14))*(1-r.t/.62)*10;
    drawRing(r.lx,r.ly-bounce,34,0,Math.max(0,1-r.t/.62));
  }
+ ctx.restore();
  // aim trajectory
  if(S.aim&&S.state==='play'&&!S.ring){
-   const{lx,ly}=S.aim;
-   ctx.save();ctx.setLineDash([2,11]);ctx.lineCap='round';
+   const {lx,ly,p:locked}=aimTarget(S.aim.lx,S.aim.ly);
+   ctx.save();ctx.setLineDash?.([2,11]);ctx.lineCap='round';
    ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=5;
    ctx.beginPath();ctx.moveTo(262,688);
-   ctx.quadraticCurveTo((262+lx)/2,Math.min(688,ly)-120,lx,ly);ctx.stroke();ctx.restore();
+   for(let i=1;i<=24;i++){const q=trajectory(lx,ly,i/24);ctx.lineTo(q.x,q.y)}
+   ctx.stroke();ctx.restore();
    const pulse=1+Math.sin(S.t*8)*.08;
    ctx.save();ctx.translate(lx,ly);ctx.scale(pulse,pulse);
    ctx.beginPath();ctx.ellipse(0,0,42,15,0,0,6.29);
    const zone=ly<365?0:ly<492?1:2;
    ctx.lineWidth=4;ctx.strokeStyle=['#ffd166','#f78fb8','#a8e6cf'][zone];ctx.stroke();ctx.restore();
-   ctx.save();ctx.translate(lx,ly-40);
-   rr(-52,-15,104,30,15);ctx.fillStyle=['#ffd166','#ffd6e7','#d8f3e3'][zone];ctx.fill();
+   ctx.save();ctx.translate(Math.max(76,Math.min(299,lx)),Math.max(209,ly-52));
+   rr(-70,-15,140,30,15);ctx.fillStyle=['#ffd166','#ffd6e7','#d8f3e3'][zone];ctx.fill();
    ctx.lineWidth=3;ctx.strokeStyle=OUT;ctx.stroke();
    ctx.fillStyle='#462722';ctx.font='900 17px system-ui';ctx.textAlign='center';
-   const near=nearestHead(lx,ly);
+
    const NAMES={yier:'一二',bubu:'布布',honey:'蜂蜜',tea:'奶茶',cake:'蛋糕',
      gold:'金色一二',star:'幸运星',heart:'爱心',chili:'辣椒'};
-   const label=near.p&&near.d<=1.7
-     ?NAMES[near.p.type]+' '+(near.p.type==='star'?'+5秒':near.p.type==='heart'?'护连套':
-       near.p.type==='chili'?'-20分':near.p.pts+'分')
+   const label=locked
+     ?NAMES[locked.type]+' '+(locked.type==='star'?'+5秒':locked.type==='heart'?'护连套':
+       locked.type==='chili'?'-20分':locked.pts+'分')
      :['远排 · 分最高','中排 · 分中等','近排 · 分最低'][zone];
-   ctx.fillText(label,0,6);ctx.restore();
-   if(near.p&&near.d<=1.7){ // dashed ring locks onto the head
-     ctx.save();ctx.setLineDash([7,6]);ctx.lineDashOffset=-S.t*30;
-     ctx.beginPath();ctx.ellipse(near.p.x,headCY(near.p)+10*near.p.sc,
-       54*near.p.sc,18*near.p.sc,0,0,6.29);
+   ctx.fillText(label,0,6,130);ctx.restore();
+   if(locked){ // dashed ring locks onto the head
+     ctx.save();ctx.setLineDash?.([7,6]);ctx.lineDashOffset=-S.t*30;
+     ctx.beginPath();ctx.ellipse(locked.x,headCY(locked)+10*locked.sc,
+       54*locked.sc,18*locked.sc,0,0,6.29);
      ctx.lineWidth=3.5;ctx.strokeStyle='#fff';ctx.stroke();ctx.restore()}
  }
  // flying ring
@@ -429,10 +424,7 @@ function draw(){
  const lean=S.aim?Math.max(-.1,Math.min(.1,(S.aim.lx-CX)/1600)):Math.sin(S.t*2)*.015;
  ctx.save();ctx.translate(138,828);ctx.rotate(lean);
  const tim=IMG.bubu1;
- if(tim&&tim.__ok||tim.complete){
-   const dh=196,dw=dh*tim.naturalWidth/tim.naturalHeight;
-   ctx.drawImage(tim,-dw/2,-dh+Math.sin(S.t*3)*3,dw,dh);
- }else drawBear('bubu',152,138,0,0);
+ drawPhoto(tim,190,166,'布布');
  ctx.restore();
  ctx.fillStyle='#8a5a3b';rr(330,700,9,74,4);ctx.fill();
  drawRing(334,756,30,.04,.9);drawRing(334,740,30,-.04,.95);
@@ -445,7 +437,7 @@ function draw(){
    else if(p.type===1)star(p.x,p.y,8.5,'#ffd166');
    else{ctx.beginPath();ctx.arc(p.x,p.y,4.5,0,6.29);ctx.fillStyle='#a8e6cf';ctx.fill()}
    ctx.restore()}
- if(S.flash>0){ctx.fillStyle=`rgba(255,215,110,${S.flash*.32})`;ctx.fillRect(0,0,W,H)}
+ if(S.flash>0){ctx.fillStyle=`rgba(255,215,110,${S.flash*.32})`;ctx.fillRect(-ox/scale,-oy/scale,viewW/scale,viewH/scale)}
  // HUD clay panel: all text on cream, nothing under awning or right rail
  ctx.save();
  ctx.fillStyle='rgba(44,28,58,.35)';rr(20,20,338,118,24);ctx.fill();
@@ -453,18 +445,18 @@ function draw(){
  ctx.lineWidth=4;ctx.strokeStyle=OUT;ctx.stroke();
  ctx.textAlign='left';ctx.fillStyle='#462722';
  ctx.font='900 25px system-ui,sans-serif';ctx.fillText('套住一二',36,50);
- ctx.font='900 42px system-ui,sans-serif';ctx.fillText(Math.round(S.showScore),36,96);
+ ctx.font='900 42px system-ui,sans-serif';ctx.fillText(Math.round(S.showScore),36,96,104);
  const sw=ctx.measureText(String(Math.round(S.showScore))).width;
- ctx.font='800 19px system-ui';ctx.fillText('分',42+sw,96);
+ ctx.font='800 19px system-ui';ctx.fillText('分',42+Math.min(104,sw),96);
  ctx.font='800 18px system-ui';ctx.fillStyle='#7a4a3a';
- ctx.fillText('最高分 '+best,182,50);
- ctx.fillText('已套中 '+S.caught+' 个',182,80);
+ ctx.fillText('最高 '+best,152,49,98);
+ ctx.fillText('套中 '+S.caught+' 个',178,92,142);
  // timer row inside panel
- const tw=238,frac=Math.max(0,S.time/45);
+ const tw=238,frac=Math.min(1,Math.max(0,S.time/45));
  ctx.fillStyle='#f3e2d3';rr(36,106,tw,14,7);ctx.fill();
  ctx.lineWidth=2.5;ctx.strokeStyle=OUT;rr(36,106,tw,14,7);ctx.stroke();
  ctx.fillStyle=S.time<=5?(Math.sin(S.t*10)>0?'#e84a6f':'#f78fb8'):'#f7b731';
- if(frac>0){rr(38,108,(tw-4)*frac,10,5);ctx.fill()}
+ if(frac>0){rr(38,108,Math.max(10,(tw-4)*frac),10,5);ctx.fill()}
  ctx.fillStyle='#462722';ctx.font='900 20px system-ui';
  ctx.fillText(Math.ceil(S.time)+' 秒',284,120);
  // mute button inside panel, drawn speaker icon (no emoji), 44px target
@@ -486,26 +478,28 @@ function draw(){
    ctx.beginPath();ctx.arc(28,22,10.5,-1.1,1.1);ctx.stroke()}
  ctx.restore();
  ctx.restore();
- if(S.shield){ctx.save();ctx.translate(306,214);
+ if(S.shield&&!S.aim&&S.state==='play'){ctx.save();ctx.translate(306,207);
    rr(-46,-17,92,34,17);ctx.fillStyle='#ffd6e7';ctx.fill();
    ctx.lineWidth=3.5;ctx.strokeStyle=OUT;ctx.stroke();
    heart(-28,1,1.7,'#e84a6f');
    ctx.fillStyle='#462722';ctx.font='900 17px system-ui';ctx.textAlign='center';
    ctx.fillText('护连套',10,6);ctx.restore()}
- if(S.combo>=2){ // combo pill in the gap below awning, clear of far shelf
-   ctx.save();ctx.translate(CX,214);
+ if(S.combo>=2&&!S.aim&&S.state==='play'){ // combo pill in the gap below awning, clear of far shelf
+   ctx.save();ctx.translate(172,207);
    rr(-72,-17,144,34,17);ctx.fillStyle='#ffd166';ctx.fill();
    ctx.lineWidth=3.5;ctx.strokeStyle=OUT;ctx.stroke();
    star(-48,0,10,'#e84a6f');
    ctx.fillStyle='#462722';ctx.font='900 21px system-ui';ctx.textAlign='center';
-   ctx.fillText('连套 ×'+S.combo,8,7);ctx.restore()}
+   ctx.fillText(S.combo+' 连套',8,7,94);ctx.restore()}
  // floating texts
  for(const t of S.texts){ctx.save();ctx.globalAlpha=Math.min(1,1.6-t.t*1.5);
    ctx.textAlign='center';ctx.font='900 '+t.size+'px system-ui,sans-serif';
    ctx.lineWidth=5;ctx.strokeStyle='rgba(70,39,34,.75)';
-   ctx.strokeText(t.str,t.x,t.y);ctx.fillStyle=t.col;ctx.fillText(t.str,t.x,t.y);ctx.restore()}
- if(S.hint&&S.state==='play'){
-   ctx.save();ctx.translate(215,606);
+   const half=Math.min(162,ctx.measureText(t.str).width/2);
+   const x=Math.max(12+half,Math.min(365-half,t.x)),y=Math.max(162,t.y);
+   ctx.strokeText(t.str,x,y,324);ctx.fillStyle=t.col;ctx.fillText(t.str,x,y,324);ctx.restore()}
+ if(S.hint&&!S.aim&&S.state==='play'){
+   ctx.save();ctx.translate(188,607);
    ctx.fillStyle='rgba(44,28,58,.35)';rr(-146,-26,296,60,20);ctx.fill();
    rr(-148,-30,296,60,20);ctx.fillStyle='#fffaf2';ctx.fill();
    ctx.lineWidth=3.5;ctx.strokeStyle=OUT;ctx.stroke();
@@ -514,13 +508,13 @@ function draw(){
    for(const dy of[-8,4]){ctx.beginPath();
      ctx.moveTo(-132,dy+6+bob);ctx.lineTo(-122,dy-4+bob);ctx.lineTo(-112,dy+6+bob);ctx.stroke()}
    ctx.textAlign='left';ctx.fillStyle='#462722';
-   ctx.font='900 24px system-ui,sans-serif';ctx.fillText('按住上滑，套住一二的头！',-100,0);
+   ctx.font='900 24px system-ui,sans-serif';ctx.fillText('上滑瞄头，松手抛圈',-100,0,232);
    ctx.font='700 16px system-ui';ctx.fillStyle='#7a4a3a';
-   ctx.fillText('套头才算 · 越远分越高',-100,21);
+   ctx.fillText('第一圈开始计时 · 远排分更高',-100,21,232);
    ctx.restore();
  }
  if(S.help){
-   ctx.fillStyle='rgba(44,28,58,.55)';ctx.fillRect(0,0,W,H);
+   ctx.fillStyle='rgba(44,28,58,.55)';ctx.fillRect(-ox/scale,-oy/scale,viewW/scale,viewH/scale);
    ctx.save();ctx.translate(CX,400);
    rr(-158,-216,316,432,28);ctx.fillStyle='#fffaf2';ctx.fill();
    ctx.lineWidth=4.5;ctx.strokeStyle=OUT;ctx.stroke();
@@ -536,25 +530,25 @@ function draw(){
      ['辣椒','扣 20 分，连套清零'],
      ['完美正中','远+20 中+10 近+5']];
    lines.forEach((L,i)=>{const y=-124+i*40;
-     ctx.fillStyle=i===0?'#b8860b':i===6?'#c2255c':'#7a4a3a';
+     ctx.fillStyle=i===0?'#835800':i===6?'#c2255c':'#7a4a3a';
      ctx.font='900 19px system-ui';ctx.fillText(L[0],-142,y);
      ctx.fillStyle='#462722';ctx.font='700 16px system-ui';
      ctx.fillText(L[1],-46,y)});
    ctx.textAlign='center';ctx.font='700 15px system-ui';ctx.fillStyle='#7a4a3a';
-   ctx.fillText('套头才算 · 连套最高×4 · 点任意处继续',0,192);
+   ctx.fillText('每连中三次升倍率 · 最高四倍 · 点击继续',0,192,288);
    ctx.restore();
  }
  if(S.state==='over'){
-   ctx.fillStyle='rgba(44,28,58,.45)';ctx.fillRect(0,0,W,H);
+   ctx.fillStyle='rgba(44,28,58,.45)';ctx.fillRect(-ox/scale,-oy/scale,viewW/scale,viewH/scale);
    ctx.save();ctx.translate(CX,352);
    rr(-152,-132,304,272,30);ctx.fillStyle='#fffaf2';ctx.fill();
    ctx.lineWidth=4.5;ctx.strokeStyle=OUT;ctx.stroke();
    ctx.textAlign='center';ctx.fillStyle='#462722';
-   ctx.font='900 33px system-ui';ctx.fillText('时间到啦～',0,-80);
-   ctx.font='900 64px system-ui';ctx.fillText(S.score+' 分',0,-6);
+   ctx.font='900 33px system-ui';ctx.fillText('时间到啦',0,-62);
+   ctx.font='900 51px system-ui';ctx.fillText(S.score+' 分',0,-2,268);
    ctx.font='700 20px system-ui';ctx.globalAlpha=.78;
-   ctx.fillText('套中 '+S.caught+' 个 · 最高连套 ×'+S.bestCombo,0,34);
-   ctx.fillText('最高分 '+best,0,64);ctx.globalAlpha=1;
+   ctx.fillText('套中 '+S.caught+' 个 · 最高连套 '+S.bestCombo+' 次',0,31,272);
+   ctx.fillText('最高分 '+best,0,60,264);ctx.globalAlpha=1;
    for(let i=0;i<3;i++)star(-44+i*44,-112,15,S.score>=(i+1)*150?'#ffd166':'#e5d9c8');
    const p=1+Math.sin(S.t*5)*.04;ctx.save();ctx.translate(0,104);ctx.scale(p,p);
    rr(-104,-27,208,54,27);ctx.fillStyle='#c2255c';ctx.fill();ctx.stroke();
@@ -563,49 +557,66 @@ function draw(){
  }
 }
 // input: press-drag up to aim, release to throw
-let drag=null,running=false,rafHandle=null,lastT=0,disposed=false;
+let drag=null,running=false,rafHandle=null,lastT=null,disposed=false;
 function toGame(x,y){return{x:(x-ox)/scale,y:(y-oy)/scale}}
 function aimFromDrag(d){
  const vx=d.cx-d.sx,vy=d.cy-d.sy;
  const lx=Math.max(36,Math.min(344,CX+vx*1.25));
  const power=Math.max(0,Math.min(330,-vy));
- const ly=Math.max(252,Math.min(612,612-power*1.18));
+ const ly=Math.max(227,Math.min(612,612-power*1.18));
  return{lx,ly,power};
 }
 function pointerDown(x,y){
  const p=toGame(x,y);
+ if(S.state==='over'){
+   if(Math.abs(p.x-CX)<=110&&Math.abs(p.y-456)<=33)newGame();
+   return
+ }
  if(S.help){S.help=false;return}
- if(p.x>252&&p.x<306&&p.y>18&&p.y<78){S.help=true;S.aim=null;drag=null;return}
- if(p.x>300&&p.x<360&&p.y>18&&p.y<78){muted=!muted;return}
- if(S.state==='over'){if(S.overT>.5)newGame();return}
- if(S.state==='play'&&!S.ring)drag={sx:p.x,sy:p.y,cx:p.x,cy:p.y};
+ if(p.x>252&&p.x<303&&p.y>18&&p.y<78){S.help=true;S.aim=null;drag=null;return}
+ if(p.x>=303&&p.x<360&&p.y>18&&p.y<78){
+   muted=!muted;if(muted)stopSounds();
+   try{api.setStorageSync('taozhuMuted',muted?'1':'0')}catch{}
+   return}
+ if(S.state==='play'&&S.time>0&&!S.ring)drag={sx:p.x,sy:p.y,cx:p.x,cy:p.y};
 }
 function pointerMove(x,y){
  if(!drag)return;const p=toGame(x,y);drag.cx=p.x;drag.cy=p.y;
  const a=aimFromDrag(drag);
- S.aim=a.power>24?a:null;
+ S.aim=a.power>34?a:null;
 }
 function pointerUp(){
  if(!drag)return;
  const a=aimFromDrag(drag);drag=null;S.aim=null;
  if(a.power>34)throwRing(a.lx,a.ly);
 }
+function schedule(){
+ if(typeof canvas.requestAnimationFrame==='function')return canvas.requestAnimationFrame(loop);
+ return setTimeout(()=>loop(Date.now()),16);
+}
 function loop(now){
  if(!running||disposed)return;
- frame(now||Date.now());
- if(typeof canvas.requestAnimationFrame==='function')rafHandle=canvas.requestAnimationFrame(loop);
- else rafHandle=requestAnimationFrame(loop);
+ frame(Number.isFinite(now)?now:Date.now());
+ rafHandle=schedule();
 }
 newGame();
 return{
- layout(w,h){viewW=w;viewH=h;canvas.width=Math.round(w*DPR);canvas.height=Math.round(h*DPR);
+ layout(w,h){
+   if(!(w>0&&h>0))return;
+   if(w!==viewW||h!==viewH){drag=null;S.aim=null}
+   viewW=w;viewH=h;
+   const bw=Math.round(w*DPR),bh=Math.round(h*DPR);
+   try{if(canvas.width!==bw)canvas.width=bw}catch{}
+   try{if(canvas.height!==bh)canvas.height=bh}catch{}
+   ratioX=(canvas.width||bw)/w;ratioY=(canvas.height||bh)/h;
    scale=Math.min(w/W,h/H);ox=(w-W*scale)/2;oy=(h-H*scale)/2;draw();},
- start(){if(running||disposed)return;running=true;lastT=Date.now();
-   if(typeof canvas.requestAnimationFrame==='function')rafHandle=canvas.requestAnimationFrame(loop);
-   else rafHandle=requestAnimationFrame(loop);},
- pause(){running=false;
-   try{if(typeof canvas.cancelAnimationFrame==='function')canvas.cancelAnimationFrame(rafHandle);
-   else cancelAnimationFrame(rafHandle)}catch(e){}},
+ start(){if(running||disposed)return;running=true;lastT=null;rafHandle=schedule()},
+ pause(){running=false;drag=null;S.aim=null;stopSounds();
+   if(rafHandle!==null){
+    if(typeof canvas.cancelAnimationFrame==='function')canvas.cancelAnimationFrame(rafHandle);
+    else clearTimeout(rafHandle);
+    rafHandle=null
+   }},
  dispose(){disposed=true;this.pause();
    for(const k in audioPool){try{audioPool[k].destroy()}catch(e){}}},
  pointerDown,pointerMove,pointerUp,pointerCancel(){drag=null;S.aim=null},

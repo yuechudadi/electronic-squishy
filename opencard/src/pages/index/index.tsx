@@ -12,11 +12,13 @@ const BUBU = "https://lf-aihub.douyinpic.com/obj/developer/card_7725038036702956
 export default function IndexPage() {
   const taroRef = useRef<openCardTaro | undefined>(undefined);
   const [pos, setPos] = useState(18); // 一二横向位置 12..76 (%)
-  const dirRef = useRef(1);
+  const motion = useRef({ x: 18, dir: 1, busy: false, hold: false })
   const [phase, setPhase] = useState<"idle" | "flying" | "caught" | "miss">("idle");
   const [score, setScore] = useState(0);
   const [ctaPressed, setCtaPressed] = useState(false);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const reset = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const landing = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const feedback = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useCardTaro((taro) => {
     taroRef.current = taro;
@@ -24,50 +26,47 @@ export default function IndexPage() {
 
   useEffect(() => {
     const id = setInterval(() => {
-      setPos((p) => {
-        let next = p + dirRef.current * 2.2;
-        if (next > 76) { next = 76; dirRef.current = -1; }
-        if (next < 12) { next = 12; dirRef.current = 1; }
-        return next;
-      });
-    }, 50);
+      const m = motion.current
+      if (m.hold) return
+      m.x += m.dir * 1.65
+      if (m.x >= 70 || m.x <= 6) {
+        m.x = Math.min(70, Math.max(6, m.x))
+        m.dir *= -1
+      }
+      setPos(m.x)
+    }, 50)
     return () => {
-      clearInterval(id);
-      timers.current.forEach(clearTimeout);
-    };
-  }, []);
+      clearInterval(id)
+      for (const ref of [landing, reset, feedback]) if (ref.current !== null) clearTimeout(ref.current)
+    }
+  }, [])
 
   const throwRing = () => {
-    if (phase === "flying") return;
-    setPhase("flying");
-    try {
-      (taroRef.current as any)?.vibrateShort?.({ type: "light" });
-    } catch {
-      // 不支持震动时静默
-    }
-    timers.current.push(setTimeout(() => {
-      setPos((p) => {
-        const caught = Math.abs(p + 9 - 50) < 15;
-        if (caught) {
-          setScore((s) => s + 30);
-          setPhase("caught");
-          try {
-            (taroRef.current as any)?.vibrateShort?.({ type: "medium" });
-          } catch {
-            // 不支持震动时静默
-          }
-        } else {
-          setPhase("miss");
-        }
-        return p;
-      });
-      timers.current.push(setTimeout(() => setPhase("idle"), 1100));
-    }, 520));
-  };
+    const m = motion.current
+    if (m.busy) return
+    m.busy = true
+    setPhase('flying')
+    landing.current = setTimeout(() => {
+      // 一二宽 24%，以图片中心对准圈心。判定后让圈随头部停留。
+      const caught = Math.abs(m.x + 12 - 50) <= 10
+      m.hold = caught
+      if (caught) {
+        setScore(s => s + 30)
+        try { (taroRef.current as any)?.vibrateShort?.({ type: 'light' }) } catch {}
+      }
+      setPhase(caught ? 'caught' : 'miss')
+      reset.current = setTimeout(() => {
+        m.hold = false
+        m.busy = false
+        setPhase('idle')
+      }, 550)
+    }, 520)
+  }
 
   const openGame = () => {
+    if (feedback.current !== null) clearTimeout(feedback.current)
     setCtaPressed(true);
-    setTimeout(() => setCtaPressed(false), 600);
+    feedback.current = setTimeout(() => setCtaPressed(false), 600);
     const taro = taroRef.current;
     if (!taro) return;
     void navigateToMiniProgram(taro, { path: "pages/index/index" });
@@ -77,7 +76,7 @@ export default function IndexPage() {
     phase === "caught" ? "套中啦！加 30 分"
     : phase === "miss" ? "差一点点，再点一次"
     : phase === "flying" ? "圈飞过去啦"
-    : "点任意处抛圈，套住一二的头";
+    : "提前点一下，套住一二";
 
   return (
     <View className="widget-root tz-card-root">
@@ -91,9 +90,10 @@ export default function IndexPage() {
           <Text className="tz-card-hook-sub">{hint}</Text>
         </View>
         <View className="tz-card-score">
-          <Text className="tz-card-score-text">已套 {score} 分</Text>
+          <Text className="tz-card-score-text">得分 {score}</Text>
         </View>
         <View className="tz-shelf" />
+        <View className="tz-target" />
         <Image
           src={YIER}
           mode="aspectFit"
@@ -101,6 +101,7 @@ export default function IndexPage() {
           style={{ left: `${pos}%` }}
         />
         <View
+          style={{ left: phase === 'caught' ? (pos + 12) + '%' : '50%' }}
           className={
             phase === "flying" ? "tz-ring tz-ring-flying"
             : phase === "caught" ? "tz-ring tz-ring-caught"

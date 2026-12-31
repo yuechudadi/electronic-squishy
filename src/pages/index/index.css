@@ -1,11 +1,13 @@
 .tz-root {
+  display: flex;
+  flex-direction: column;
   position: relative;
   width: 100%;
   height: 100vh;
   background: #3a2b52;
   overflow: hidden;
 }
-.tz-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.tz-canvas { width: 100%; flex: 1; min-height: 0; display: block; touch-action: none; }
 .tz-overlay {
   position: absolute;
   left: 0; right: 0; top: 0; bottom: 0;
